@@ -86,7 +86,21 @@ DSH 桌面的 LAN mobile API 使用 **协议 v2 端到端加密**。首次运行
 
 `delete` 走另一条路径：它用本机宿主凭据签一个短期有效的 browser-session cookie，再调用桌面 web API。密钥派生、签名与 cookie 细节在此有意省略——需要实现细节请阅读 `dsh-msg.cjs`。
 
-`monitor` 订阅**设备级**事件流，任意会话发生变化时都会广播一帧 `session-activity`。这种帧只带 `sessionId` 和 `seq`，没有标题也没有回合状态。因此 `monitor.cjs` 会定期轮询 `/api/mobile/v1/sessions`（`--interval`，默认 60 秒）维护 `sessionId → 标题` 映射，为每个事件打印一行可读的活动记录。
+## 实时监控（Live monitor）
+
+**用途。** `monitor.cjs` 让你在一个地方**实时看到所有 DSH 会话的活动**——当你同时跑多个 agent 或任务、想知道哪个会话刚刚发生变化时很实用。
+
+**用法。**
+
+```bash
+node monitor.cjs --interval 60
+```
+
+`--interval <秒>` 控制标题映射的刷新频率（默认 60 秒）。该脚本独立运行：它内联了协议 v2 的辅助函数，不 `require` `dsh-msg.cjs`，也没有 `npm` 依赖。
+
+**原理。** 监控器订阅**设备级** SSE 流 `GET /api/mobile/v1/events/stream`。任意会话发生变化时，该流会广播一帧 `session-activity`，但每帧只带 `sessionId` 和 `seq`——没有标题、也没有回合状态。为了让输出可读，脚本按 `--interval` 定时调用 `/api/mobile/v1/sessions` 构建并刷新 `sessionId → 标题` 映射，再为每个活动帧打印一行带标题的记录。
+
+> 简写路径 `/events/stream` **不是**有效路由（404）。如果 DSH 升级后路由变了，运行 `node tools/probe-stream-routes.cjs`——它会对 11 个候选设备流路径逐一签名探测并打印状态码，据此找到新的路由并更新 `monitor.cjs`。
 
 ## 故障排查
 
@@ -100,6 +114,7 @@ DSH 桌面的 LAN mobile API 使用 **协议 v2 端到端加密**。首次运行
 
 - 在 **DSH desktop 0.5.172+**、**协议 v2**（自签发设备凭据 + E2EE 信封）上测试通过。
 - LAN mobile API 与 web API 都是**内部接口，不保证稳定性**——桌面客户端升级后可能变化。DSH 升级后命令可能失效，届时需更新 API 形态。先看错误输出（`ERROR: <status> <body>`）。其中设备事件流路由经 11 个候选路径实测，以本文档中的 `/api/mobile/v1/events/stream` 为准。
+- **升级后路由变了？** 运行 `node tools/probe-stream-routes.cjs`（零依赖的版本兼容排障工具）。它会对 11 个候选设备流路径逐一签名探测并打印各自的状态码，据此找到有效路由并回填到 `monitor.cjs`。
 
 ## 路线图
 

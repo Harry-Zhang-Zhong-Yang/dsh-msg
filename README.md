@@ -86,7 +86,21 @@ The DSH desktop LAN mobile API uses **protocol v2 end-to-end encryption**. On fi
 
 `delete` uses a different path: it signs a short-lived browser-session cookie from the local host credentials and calls the desktop web API. Key derivation, signing and cookie details are intentionally omitted here — read `dsh-msg.cjs` if you need the implementation.
 
-`monitor` subscribes to the **device-level** event stream, which broadcasts a `session-activity` frame whenever any session changes. Each such frame carries only the `sessionId` and `seq`; there is no title or turn state in it. `monitor.cjs` therefore polls `/api/mobile/v1/sessions` periodically (`--interval`, default 60 s) to maintain a `sessionId → title` map and prints a readable activity line per event.
+## Live monitor
+
+**Purpose.** `monitor.cjs` gives you a real-time view of activity in **all** DSH sessions at once — useful when you run several agents or jobs and want one place that shows which session just changed.
+
+**Usage.**
+
+```bash
+node monitor.cjs --interval 60
+```
+
+`--interval <sec>` controls how often the title map is refreshed (default 60 s). The script is standalone: it inlines the protocol v2 helpers, so it has no `require` on `dsh-msg.cjs` and no `npm` dependencies.
+
+**How it works.** The monitor subscribes to the **device-level** SSE stream `GET /api/mobile/v1/events/stream`. That stream broadcasts a `session-activity` frame whenever any session changes, but each frame carries only `sessionId` and `seq` — no title and no turn state. To make the output readable, the script calls `/api/mobile/v1/sessions` on a timer (`--interval`) to build and refresh a `sessionId → title` map, then prints one line per activity frame with the resolved title.
+
+> The short form `/events/stream` is **not** a valid route (404). If a DSH upgrade moves the route, run `node tools/probe-stream-routes.cjs` — it signs and probes all 11 candidate device-stream paths and prints their status codes so you can find the new one and update `monitor.cjs`.
 
 ## Troubleshooting
 
@@ -100,6 +114,7 @@ The DSH desktop LAN mobile API uses **protocol v2 end-to-end encryption**. On fi
 
 - Tested on **DSH desktop 0.5.172+** using **protocol v2** (self-issued device credentials, E2EE envelope).
 - The LAN mobile API and web API are **internal interfaces with no stability guarantee** — they may change between desktop releases. After a DSH upgrade, commands may fail until the API shape is updated. Check the error output (`ERROR: <status> <body>`) first. The device event stream route in particular was verified against 11 candidate paths; use `/api/mobile/v1/events/stream` as documented here.
+- **Route moved after an upgrade?** Run `node tools/probe-stream-routes.cjs` (zero-dependency, version-compatibility tool). It signs a probe for each of 11 candidate device-stream paths and prints each HTTP status, so the valid route can be spotted and plugged back into `monitor.cjs`.
 
 ## Roadmap
 
