@@ -3,5 +3,4 @@ node_modules/
 .dsh/
 
 # local experiment/troubleshooting scripts; not part of this tool
-monitor.cjs
 scan_api.cjs

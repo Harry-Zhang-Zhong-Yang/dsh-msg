@@ -1,13 +1,13 @@
 # dsh-msg
 
-一个零依赖的轻量桥接 CLI，让你以**已登录用户身份**向本机 [DeepSeek Harness（DSH）](https://github.com/DeepSeek-AI) 桌面客户端的某个会话**投递、读取、删除消息**，并通过 SSE 流**等待该会话的回复**。
+一个零依赖的轻量桥接 CLI，让你以**已登录用户身份**向本机 [DeepSeek Harness（DSH）](https://github.com/DeepSeek-AI) 桌面客户端的某个会话**投递、读取、删除消息**，通过 SSE 流**等待该会话的回复**，并**监控所有会话的活动**。
 
 > 非官方的本机工具，详见[免责声明](#免责声明)。
 > English 文档见 [README.md](README.md)。
 
 ## 它是什么
 
-`dsh-msg.cjs` 是单个 Node.js 文件（无需 `npm install`）。它通过 DSH 桌面客户端的 **LAN mobile API**（`http://[::1]:<lanPort>`）以桌面用户自身身份通信，因此外部脚本、另一个 agent 会话或定时任务可以与**已有**会话交互，而不必另起一个丢失上下文的新会话。
+`dsh-msg.cjs` 是单个 Node.js 文件（无需 `npm install`）。它通过 DSH 桌面客户端的 **LAN mobile API**（`http://[::1]:<lanPort>`）以桌面用户自身身份通信，因此外部脚本、另一个 agent 会话或定时任务可以与**已有**会话交互，而不必另起一个丢失上下文的新会话。`monitor.cjs` 是配套脚本，订阅设备级事件流来观察所有会话。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -16,6 +16,7 @@
 | `read` | 读取/确认某会话（只回执，不返回正文——见[用法](#用法)） |
 | `wait` | 阻塞等待目标会话本回合结束，然后输出回复正文 |
 | `delete` | 通过宿主 web API 删除会话 |
+| `monitor` | 监控**所有**会话的 `session-activity` 事件（`node monitor.cjs`） |
 
 ## 为什么需要
 
@@ -23,7 +24,7 @@ DSH 桌面会话彼此隔离：一个会话无法向另一个会话投递消息�
 
 - A（agent 或脚本）→ `send` → B（运行中的会话）→ `wait` → A 取回 B 的回复——一条可用的双向通道。
 - 自动化任务可以把指令注入一个长期存在的会话，无需重建上下文。
-- 运维人员可以在命令行里列出并清理会话。
+- 运维人员可以在命令行里列出、清理并观察会话。
 
 ## 安装
 
@@ -31,7 +32,7 @@ DSH 桌面会话彼此隔离：一个会话无法向另一个会话投递消息�
 
 - **Node.js >= 18**（用到 `crypto.hkdfSync` 与全局 `fetch`）。
 - 一个正在运行、与下述协议兼容的 **DSH 桌面客户端**，且已登录为同一用户。
-- 本仓库中的 `dsh-msg.cjs` 文件（或克隆本仓库）。
+- 本仓库中的 `dsh-msg.cjs` 与 `monitor.cjs` 文件（或克隆本仓库）。
 
 ```bash
 git clone https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg.git
@@ -43,7 +44,7 @@ node dsh-msg.cjs list
 
 ## 用法
 
-五条命令，各一个示例：
+`dsh-msg.cjs` 的命令，各一个示例：
 
 ```bash
 # 1. 列出会话
@@ -72,6 +73,11 @@ node dsh-msg.cjs wait --session <会话ID> --timeout 300000
 node dsh-msg.cjs delete --session <会话ID> --web-port 50797
 ```
 
+```bash
+# 6. 监控所有会话的活动（配套脚本；每 60 秒刷新一次标题映射）
+node monitor.cjs --interval 60
+```
+
 > `wait` 是接收端：`send` 之后，在同一会话上执行 `wait --session <id>` 即可取回回复正文。
 
 ## 工作原理
@@ -80,26 +86,29 @@ DSH 桌面的 LAN mobile API 使用 **协议 v2 端到端加密**。首次运行
 
 `delete` 走另一条路径：它用本机宿主凭据签一个短期有效的 browser-session cookie，再调用桌面 web API。密钥派生、签名与 cookie 细节在此有意省略——需要实现细节请阅读 `dsh-msg.cjs`。
 
+`monitor` 订阅**设备级**事件流，任意会话发生变化时都会广播一帧 `session-activity`。这种帧只带 `sessionId` 和 `seq`，没有标题也没有回合状态。因此 `monitor.cjs` 会定期轮询 `/api/mobile/v1/sessions`（`--interval`，默认 60 秒）维护 `sessionId → 标题` 映射，为每个事件打印一行可读的活动记录。
+
 ## 故障排查
 
 1. **SSE 流连接成功（200）但收不到任何事件。** event-stream 必须用原生 `http.request` 增量读取。`undici`/全局 `fetch` 会缓冲 `text/event-stream`，不逐块交付，连接关闭前什么都收不到。本工具因此使用 `http.request`。
-2. **`wait` 始终等不到 `turn/end`。** 该事件只存在于**单会话流** `/api/mobile/v1/session/stream?sessionId=…` 上；设备流 `/events/stream` 只发 `session-activity` 水位帧，无法用来判断回合结束。
-3. **解密后的 SSE 帧校验失败。** SSE 帧的附加认证数据（AAD）使用的是**不含 query 的纯路径**：`v2|down|sse|/api/mobile/v1/session/stream|ts|nonce|seq`。把 `?sessionId=…` 拼进 AAD 路径会导致解密失败。
+2. **`wait` 始终等不到 `turn/end`。** 该事件只存在于**单会话流** `/api/mobile/v1/session/stream?sessionId=…` 上。**设备流**是 `GET /api/mobile/v1/events/stream`（简写 `/events/stream` 返回 **404**，不是有效路由）；它只发 `session-activity` 帧，且帧里只有 `sessionId` 和 `seq`，无法用来判断回合结束。由于帧里没有标题，需定期轮询 `/api/mobile/v1/sessions` 构建 `sessionId → 标题` 映射——`monitor.cjs` 里有可用实现。
+3. **解密后的 SSE 帧校验失败。** SSE 帧的附加认证数据（AAD）使用的是**不含 query 的纯路径**：`v2|down|sse|/api/mobile/v1/session/stream|ts|nonce|seq`。把 `?sessionId=…` 拼进 AAD 路径会导致解密失败。设备流同理使用 `v2|down|sse|/api/mobile/v1/events/stream|ts|nonce|seq`。
 4. **`read` 只返回回执、没有正文。** `/api/mobile/v1/session/read` 是携带 JSON body `{sessionId}` 的 `POST`，不是 GET query，且只确认读取。要拿到回复正文请用 `wait`（它在 `turn/end` 后从 `/api/mobile/v1/session/messages` 拉取消息）。
 5. **端口 403 / 连接被拒。** 请用 IPv6 loopback `[::1]` 连接——`127.0.0.1:18787` 可能被其他进程占用并返回 403。端口来自 `relay.json` 的 `lanPort`；客户端若用了非默认 home，可用 `DSH_HOME` 覆盖。`delete` 的 web 端口默认 `50797`，可用 `--web-port` 覆盖。
 
 ## 版本兼容性
 
 - 在 **DSH desktop 0.5.172+**、**协议 v2**（自签发设备凭据 + E2EE 信封）上测试通过。
-- LAN mobile API 与 web API 都是**内部接口，不保证稳定性**——桌面客户端升级后可能变化。DSH 升级后命令可能失效，届时需更新 API 形态。先看错误输出（`ERROR: <status> <body>`）。
+- LAN mobile API 与 web API 都是**内部接口，不保证稳定性**——桌面客户端升级后可能变化。DSH 升级后命令可能失效，届时需更新 API 形态。先看错误输出（`ERROR: <status> <body>`）。其中设备事件流路由经 11 个候选路径实测，以本文档中的 `/api/mobile/v1/events/stream` 为准。
 
 ## 路线图
 
 探索中的方向（本版本尚未提供）：
 
-- **全会话监控**——实时观察*所有*会话的活动，而不只是单个。设备级事件流是天然数据源，但经测试的构建上 `/events/stream` 目前返回 404，正确端点仍在确认中。本地已有雏形，但在路径核实前有意不纳入本仓库。
 - **批量任务下发**——把同一条指令发给一组会话，支持逐会话 fan-out、重试与并发控制，再用 `wait` 汇总所有回复。
 - **消息格式扩展**——支持纯文本之外的更丰富内容（图片、文件、结构化卡片），并加入消息 ID / 回复线程，让一次 `send` 能与对应的 `wait` 结果精确关联。
+
+> 已完成：**全会话监控**已作为 `monitor.cjs` 发布。
 
 ## 免责声明
 

@@ -1,13 +1,13 @@
 # dsh-msg
 
-A tiny zero-dependency bridge CLI that lets you **send, read and delete messages on a local [DeepSeek Harness (DSH)](https://github.com/DeepSeek-AI) desktop session as the signed-in user**, and **wait for that session's reply** over a server-sent event (SSE) stream.
+A tiny zero-dependency bridge CLI that lets you **send, read and delete messages on a local [DeepSeek Harness (DSH)](https://github.com/DeepSeek-AI) desktop session as the signed-in user**, **wait for that session's reply** over a server-sent event (SSE) stream, and **monitor activity across all sessions**.
 
 > Unofficial, local-machine tool. See [Disclaimer](#disclaimer).
 > 中文文档见 [README.zh-CN.md](README.zh-CN.md).
 
 ## What it is
 
-`dsh-msg.cjs` is a single Node.js file (no `npm install` needed). It talks to the DSH desktop client's **LAN mobile API** on `http://[::1]:<lanPort>` using the desktop user's own identity, so an external script, another agent session, or a scheduled job can interact with an **existing** conversation instead of starting a disconnected new one.
+`dsh-msg.cjs` is a single Node.js file (no `npm install` needed). It talks to the DSH desktop client's **LAN mobile API** on `http://[::1]:<lanPort>` using the desktop user's own identity, so an external script, another agent session, or a scheduled job can interact with an **existing** conversation instead of starting a disconnected new one. `monitor.cjs` is a companion script that subscribes to the device event stream to watch every session.
 
 | Command | Purpose |
 | --- | --- |
@@ -16,6 +16,7 @@ A tiny zero-dependency bridge CLI that lets you **send, read and delete messages
 | `read` | Acknowledge/read a session (returns an ack, not the message body — see [Usage](#usage)) |
 | `wait` | Block until the target session's turn finishes, then print the reply text |
 | `delete` | Delete a session through the host web API |
+| `monitor` | Watch `session-activity` events across **all** sessions (`node monitor.cjs`) |
 
 ## Why
 
@@ -23,7 +24,7 @@ DSH desktop sessions are isolated from each other: one session cannot post into 
 
 - A (agent or script) → `send` → B (running session) → `wait` → A reads B's reply — a working two-way relay.
 - Automated jobs can inject instructions into a long-lived session without recreating context.
-- Operators can list and clean up sessions from the shell.
+- Operators can list, clean up and observe sessions from the shell.
 
 ## Install
 
@@ -31,7 +32,7 @@ No installation step. Requirements:
 
 - **Node.js >= 18** (`crypto.hkdfSync` and global `fetch` are used).
 - A running **DSH desktop client** compatible with the protocol below, signed in as the same user.
-- The file `dsh-msg.cjs` from this repo (or a clone of it).
+- The files `dsh-msg.cjs` and `monitor.cjs` from this repo (or a clone of it).
 
 ```bash
 git clone https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg.git
@@ -43,7 +44,7 @@ The tool resolves configuration at runtime: `DSH_HOME` (default `~/.dsh`) is use
 
 ## Usage
 
-Five commands, one example each:
+Commands on `dsh-msg.cjs`, one example each:
 
 ```bash
 # 1. List sessions
@@ -72,6 +73,11 @@ node dsh-msg.cjs wait --session <sessionId> --timeout 300000
 node dsh-msg.cjs delete --session <sessionId> --web-port 50797
 ```
 
+```bash
+# 6. Monitor all sessions' activity (companion script; refresh title map every 60 s)
+node monitor.cjs --interval 60
+```
+
 > `wait` is the receive half: after `send`, run `wait --session <id>` in the same session to collect the reply text.
 
 ## How it works
@@ -80,26 +86,29 @@ The DSH desktop LAN mobile API uses **protocol v2 end-to-end encryption**. On fi
 
 `delete` uses a different path: it signs a short-lived browser-session cookie from the local host credentials and calls the desktop web API. Key derivation, signing and cookie details are intentionally omitted here — read `dsh-msg.cjs` if you need the implementation.
 
+`monitor` subscribes to the **device-level** event stream, which broadcasts a `session-activity` frame whenever any session changes. Each such frame carries only the `sessionId` and `seq`; there is no title or turn state in it. `monitor.cjs` therefore polls `/api/mobile/v1/sessions` periodically (`--interval`, default 60 s) to maintain a `sessionId → title` map and prints a readable activity line per event.
+
 ## Troubleshooting
 
 1. **SSE stream connects (200) but yields zero events.** The event-stream must be consumed with native `http.request` and read incrementally. `undici`/global `fetch` buffers `text/event-stream` and does not deliver chunks, so nothing arrives until the connection closes. This tool uses `http.request` for that reason.
-2. **`wait` never sees `turn/end`.** That event only exists on the **single-session** stream `/api/mobile/v1/session/stream?sessionId=…`. The device stream `/events/stream` only emits `session-activity` watermark frames — it cannot be used to detect a finished turn.
-3. **Decrypted SSE frames fail authentication.** The additional authenticated data (AAD) for SSE frames uses the **path without the query string**: `v2|down|sse|/api/mobile/v1/session/stream|ts|nonce|seq`. Including `?sessionId=…` in the AAD path breaks decryption.
+2. **`wait` never sees `turn/end`.** That event only exists on the **single-session** stream `/api/mobile/v1/session/stream?sessionId=…`. The **device** stream is `GET /api/mobile/v1/events/stream` (the short form `/events/stream` returns **404** — it is not a valid route); it only emits `session-activity` frames, which carry just `sessionId` and `seq`, and cannot be used to detect a finished turn. Because those frames have no title, poll `/api/mobile/v1/sessions` periodically to build a `sessionId → title` map — see `monitor.cjs` for a working implementation.
+3. **Decrypted SSE frames fail authentication.** The additional authenticated data (AAD) for SSE frames uses the **path without the query string**: `v2|down|sse|/api/mobile/v1/session/stream|ts|nonce|seq`. Including `?sessionId=…` in the AAD path breaks decryption. The device stream uses the analogous `v2|down|sse|/api/mobile/v1/events/stream|ts|nonce|seq`.
 4. **`read` returns an ack with no message body.** `/api/mobile/v1/session/read` is a `POST` with a JSON body `{sessionId}`, not a `GET` query parameter, and it only acknowledges the read. To obtain the reply text, use `wait` (which pulls messages from `/api/mobile/v1/session/messages` after `turn/end`).
 5. **Port 403 / connection refused.** Connect via IPv6 loopback `[::1]` — `127.0.0.1:18787` may be occupied by another process and return 403. The port comes from `relay.json` (`lanPort`); override the host environment with `DSH_HOME` if the client uses a non-default home. The `delete` web port defaults to `50797` and is overridable with `--web-port`.
 
 ## Version compatibility
 
 - Tested on **DSH desktop 0.5.172+** using **protocol v2** (self-issued device credentials, E2EE envelope).
-- The LAN mobile API and web API are **internal interfaces with no stability guarantee** — they may change between desktop releases. After a DSH upgrade, commands may fail until the API shape is updated. Check the error output (`ERROR: <status> <body>`) first.
+- The LAN mobile API and web API are **internal interfaces with no stability guarantee** — they may change between desktop releases. After a DSH upgrade, commands may fail until the API shape is updated. Check the error output (`ERROR: <status> <body>`) first. The device event stream route in particular was verified against 11 candidate paths; use `/api/mobile/v1/events/stream` as documented here.
 
 ## Roadmap
 
 Ideas under exploration (not shipped in this release):
 
-- **Full-session monitor** — watch activity across *all* sessions in real time, not just one. The device-level event stream is the natural source, but its path (`/events/stream`) currently returns 404 on tested builds; the correct endpoint is still being confirmed. A prototype exists locally but is deliberately excluded from this repo until the path is verified.
 - **Batch task dispatch** — send the same instruction to a list of sessions with per-session fan-out, retry and concurrency controls, then collect all replies via `wait`.
 - **Message format extensions** — richer content beyond plain text (images, files, structured cards), plus message-id / reply threading so a `send` can be correlated with its exact `wait` result.
+
+> Done: **full-session monitor** is now shipped as `monitor.cjs`.
 
 ## Disclaimer
 
