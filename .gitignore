@@ -1,0 +1,6 @@
+node_modules/
+*.log
+.dsh/
+
+# local leftover from a previous session; not part of this tool
+monitor.cjs
