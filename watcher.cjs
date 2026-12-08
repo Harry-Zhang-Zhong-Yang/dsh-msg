@@ -122,6 +122,23 @@ const EXCLUDE = new Set((opt('--exclude') || '').split(',').map(s => s.trim()).f
 const QUIET = args.includes('--quiet');
 
 const seen = new Map(); // sessionId -> {at, role, runningSince}
+let DONE = false; // set once a reply/stall is reported so the poll loop stops scheduling work
+
+// Close undici's global keep-alive dispatcher before exiting: on Windows, process.exit()
+// with a socket still closing trips a libuv assertion in src\win\async.c.
+async function gracefulExit(code) {
+  DONE = true;
+  try {
+    for (const s of ['undici.globalDispatcher.2', 'undici.globalDispatcher.1']) {
+      try { await globalThis[Symbol.for(s)]?.close?.(); } catch { /* this dispatcher may already be destroyed */ }
+    }
+  } catch { /* ignore dispatcher close errors */ }
+  // Give libuv an event-loop turn to finish closing the sockets: an immediate
+  // process.exit() on Windows trips uv_async_send on a UV_HANDLE_CLOSING handle
+  // (src\win\async.c:94). A short timer drains the pending close callbacks.
+  await new Promise(r => setTimeout(r, 100));
+  process.exit(code);
+}
 
 function snapshotOf(s) {
   const lm = s.lastMessage || {};
@@ -148,11 +165,13 @@ async function main() {
   console.log(`[watcher] 启动，间隔 ${INTERVAL}s，排除 ${EXCLUDE.size} 个会话`);
   let first = true;
   for (;;) {
+    if (DONE) break;
     let items = [];
     try {
       items = await fetchAll();
     } catch (e) {
       console.error('[watcher] 拉取失败:', e.message);
+      if (DONE) break;
       await new Promise(r => setTimeout(r, INTERVAL * 1000));
       continue;
     }
@@ -189,7 +208,8 @@ async function main() {
         console.log('-----');
         console.log(text);
         console.log('===== END =====');
-        process.exit(0);
+        await gracefulExit(0);
+        return;
       }
       // 停滞检测：running 持续超过阈值 → 唤醒 lead 处理
       if (snap.running) {
@@ -202,7 +222,8 @@ async function main() {
           console.log(`running for ${mins.toFixed(1)} min (阈值 ${STALL_MIN} min)`);
           console.log(`lastMessage: ${String(snap.text || '(none)').slice(0, 500)}`);
           console.log('===== END =====');
-          process.exit(0);
+          await gracefulExit(0);
+          return;
         }
         seen.set(id, { ...snap, runningSince: since });
         continue;
@@ -214,6 +235,7 @@ async function main() {
       const running = items.filter(s => s.running).map(s => (s.title || s.sessionId || '').slice(0, 30));
       if (running.length) console.log(`[watcher] 进行中: ${running.join(' | ')}`);
     }
+    if (DONE) break;
     await new Promise(r => setTimeout(r, INTERVAL * 1000));
   }
 }
