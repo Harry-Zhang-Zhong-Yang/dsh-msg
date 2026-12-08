@@ -1,14 +1,13 @@
 # dsh-msg
 
-A tiny zero-dependency bridge CLI that lets you **send, read, and delete messages on a local [DeepSeek Harness (DSH)](https://github.com/DeepSeek-AI) desktop session as the signed-in user**, and **wait for that session's reply** over a server-sent event (SSE) stream.
+A tiny zero-dependency bridge CLI that lets you **send, read and delete messages on a local [DeepSeek Harness (DSH)](https://github.com/DeepSeek-AI) desktop session as the signed-in user**, and **wait for that session's reply** over a server-sent event (SSE) stream.
 
 > Unofficial, local-machine tool. See [Disclaimer](#disclaimer).
+> 中文文档见 [README.zh-CN.md](README.zh-CN.md).
 
 ## What it is
 
 `dsh-msg.cjs` is a single Node.js file (no `npm install` needed). It talks to the DSH desktop client's **LAN mobile API** on `http://[::1]:<lanPort>` using the desktop user's own identity, so an external script, another agent session, or a scheduled job can interact with an **existing** conversation instead of starting a disconnected new one.
-
-Commands:
 
 | Command | Purpose |
 | --- | --- |
@@ -32,15 +31,15 @@ No installation step. Requirements:
 
 - **Node.js >= 18** (`crypto.hkdfSync` and global `fetch` are used).
 - A running **DSH desktop client** compatible with the protocol below, signed in as the same user.
-- The repo file `dsh-msg.cjs` (or clone this repo).
+- The file `dsh-msg.cjs` from this repo (or a clone of it).
 
 ```bash
-git clone <REPO_URL>
+git clone https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg.git
 cd dsh-msg
 node dsh-msg.cjs list
 ```
 
-The tool resolves its configuration at runtime: `DSH_HOME` (default `~/.dsh`) is used to read `relay.json` for `lanPort` and `instanceId`. First run self-issues a device credential under `DSH_HOME`; no secret is stored in this repository.
+The tool resolves configuration at runtime: `DSH_HOME` (default `~/.dsh`) is used to read `relay.json` for `lanPort` and `instanceId`. First run self-issues a device credential under `DSH_HOME`; no secret is stored in this repository.
 
 ## Usage
 
@@ -73,29 +72,13 @@ node dsh-msg.cjs wait --session <sessionId> --timeout 300000
 node dsh-msg.cjs delete --session <sessionId> --web-port 50797
 ```
 
-**Chinese Quick Start（中文快速上手）**
-
-```bash
-# 列出会话
-node dsh-msg.cjs list
-
-# 以用户身份向已有会话投递一条消息（默认 steer，立即插入当前回合；queue 为排队）
-node dsh-msg.cjs send --session <会话ID> --text "继续刚才的任务" --mode steer
-
-# 等该会话本回合结束并输出回复正文（双向收发：A 发 → B 回 → A 收）
-node dsh-msg.cjs wait --session <会话ID>
-
-# 删除会话
-node dsh-msg.cjs delete --session <会话ID>
-```
-
 > `wait` is the receive half: after `send`, run `wait --session <id>` in the same session to collect the reply text.
 
 ## How it works
 
 The DSH desktop LAN mobile API uses **protocol v2 end-to-end encryption**. On first run the CLI self-issues a device credential tied to the client's `instanceId`, derives per-session keys from it, and wraps each request in a signed, AES-256-GCM encrypted envelope (`X-Dsh-Proto: 2` plus timestamp, nonce and signature headers). Responses are unwrapped locally; the SSE reply stream is decrypted frame by frame. The credential is kept under `DSH_HOME`, never in this repository.
 
-`delete` uses a separate path: it signs a short-lived browser-session cookie from the local host credentials and calls the desktop web API. Key derivation, signing and cookie details are intentionally omitted here — read `dsh-msg.cjs` if you need the implementation.
+`delete` uses a different path: it signs a short-lived browser-session cookie from the local host credentials and calls the desktop web API. Key derivation, signing and cookie details are intentionally omitted here — read `dsh-msg.cjs` if you need the implementation.
 
 ## Troubleshooting
 
@@ -108,7 +91,15 @@ The DSH desktop LAN mobile API uses **protocol v2 end-to-end encryption**. On fi
 ## Version compatibility
 
 - Tested on **DSH desktop 0.5.172+** using **protocol v2** (self-issued device credentials, E2EE envelope).
-- The LAN mobile API and web API are internal interfaces and may change between desktop releases. After a DSH upgrade, commands may fail until the API shape is updated. Check the error output (`ERROR: <status> <body>`) first.
+- The LAN mobile API and web API are **internal interfaces with no stability guarantee** — they may change between desktop releases. After a DSH upgrade, commands may fail until the API shape is updated. Check the error output (`ERROR: <status> <body>`) first.
+
+## Roadmap
+
+Ideas under exploration (not shipped in this release):
+
+- **Full-session monitor** — watch activity across *all* sessions in real time, not just one. The device-level event stream is the natural source, but its path (`/events/stream`) currently returns 404 on tested builds; the correct endpoint is still being confirmed. A prototype exists locally but is deliberately excluded from this repo until the path is verified.
+- **Batch task dispatch** — send the same instruction to a list of sessions with per-session fan-out, retry and concurrency controls, then collect all replies via `wait`.
+- **Message format extensions** — richer content beyond plain text (images, files, structured cards), plus message-id / reply threading so a `send` can be correlated with its exact `wait` result.
 
 ## Disclaimer
 
