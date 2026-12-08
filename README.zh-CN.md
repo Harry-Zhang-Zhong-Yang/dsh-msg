@@ -1,13 +1,13 @@
 # dsh-msg
 
-一个零依赖的轻量桥接 CLI，让你以**已登录用户身份**向本机 [DeepSeek Harness（DSH）](https://github.com/DeepSeek-AI) 桌面客户端的某个会话**投递、读取、删除消息**，通过 SSE 流**等待该会话的回复**，并**监控所有会话的活动**。
+一个零依赖的轻量桥接 CLI，让你以**已登录用户身份**向本机 [DeepSeek Harness（DSH）](https://github.com/DeepSeek-AI) 桌面客户端的某个会话**投递、读取、删除消息**，通过 SSE 流**等待该会话的回复**，**监控所有会话的活动**，并在**任意会话产出回复时被唤醒**（回复即唤醒监督器）。
 
 > 非官方的本机工具，详见[免责声明](#免责声明)。
 > English 文档见 [README.md](README.md)。
 
 ## 它是什么
 
-`dsh-msg.cjs` 是单个 Node.js 文件（无需 `npm install`）。它通过 DSH 桌面客户端的 **LAN mobile API**（`http://[::1]:<lanPort>`）以桌面用户自身身份通信，因此外部脚本、另一个 agent 会话或定时任务可以与**已有**会话交互，而不必另起一个丢失上下文的新会话。`monitor.cjs` 是配套脚本，订阅设备级事件流来观察所有会话。
+`dsh-msg.cjs` 是单个 Node.js 文件（无需 `npm install`）。它通过 DSH 桌面客户端的 **LAN mobile API**（`http://[::1]:<lanPort>`）以桌面用户自身身份通信，因此外部脚本、另一个 agent 会话或定时任务可以与**已有**会话交互，而不必另起一个丢失上下文的新会话。`monitor.cjs` 是配套脚本，订阅设备级事件流来观察所有会话；`watcher.cjs` 则是监督器，任一会话产出新回复就退出——用作"回复唤醒调用方"的触发器。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -17,6 +17,7 @@
 | `wait` | 阻塞等待目标会话本回合结束，然后输出回复正文 |
 | `delete` | 通过宿主 web API 删除会话 |
 | `monitor` | 监控**所有**会话的 `session-activity` 事件（`node monitor.cjs`） |
+| `watcher` | 任一会话出现新回复即退出，并打印标题与正文（`node watcher.cjs`） |
 
 ## 为什么需要
 
@@ -32,7 +33,7 @@ DSH 桌面会话彼此隔离：一个会话无法向另一个会话投递消息�
 
 - **Node.js >= 18**（用到 `crypto.hkdfSync` 与全局 `fetch`）。
 - 一个正在运行、与下述协议兼容的 **DSH 桌面客户端**，且已登录为同一用户。
-- 本仓库中的 `dsh-msg.cjs` 与 `monitor.cjs` 文件（或克隆本仓库）。
+- 本仓库中的 `dsh-msg.cjs`、`monitor.cjs` 与 `watcher.cjs` 文件（或克隆本仓库）。
 
 ```bash
 git clone https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg.git
@@ -78,6 +79,11 @@ node dsh-msg.cjs delete --session <会话ID> --web-port 50797
 node monitor.cjs --interval 60
 ```
 
+```bash
+# 7. 任一会话出现回复即退出（回复即唤醒监督器；停滞阈值 40 分钟）
+node watcher.cjs --interval 5 --stall 40
+```
+
 > `wait` 是接收端：`send` 之后，在同一会话上执行 `wait --session <id>` 即可取回回复正文。
 
 ## 工作原理
@@ -102,6 +108,23 @@ node monitor.cjs --interval 60
 
 > 简写路径 `/events/stream` **不是**有效路由（404）。如果 DSH 升级后路由变了，运行 `node tools/probe-stream-routes.cjs`——它会对 11 个候选设备流路径逐一签名探测并打印状态码，据此找到新的路由并更新 `monitor.cjs`。
 
+## 回复即唤醒监督器
+
+**用途。** `watcher.cjs` 把"等回复"变成一个唤醒触发器。它不会像流那样一直打印活动，而是轮询 `GET /api/mobile/v1/sessions`（一次请求覆盖全部会话），一旦任一会话产出新的 assistant 回复——`lastMessage.at` 推进且 `role=assistant`，或 `lastTurn.status=completed`——就打印会话标题与回复正文，然后 `exit(0)`：后台任务退出本身就是唤醒调用方会话的信号（"回复即唤醒 lead"通道，秒级通知）。
+
+**用法。**
+
+```bash
+node watcher.cjs --interval 5 --stall 40
+```
+
+- `--interval <秒>` —— 轮询间隔，默认 5 秒（最小 2 秒）。
+- `--stall <分钟>` —— 停滞哨兵：某会话 `running` 持续超过 N 分钟时，打印其标题与最后一条消息并 `exit(0)` 唤醒调用方；默认 40 分钟。
+- `--exclude id1,id2` —— 忽略这些会话 ID。
+- `--quiet` —— 不打印周期性的"进行中"心跳行。
+
+**与 `monitor.cjs` 的区别。** `monitor.cjs` 订阅设备级 SSE 流，**为每个活动帧打印一行**——它是持续运行的实时监控。`watcher.cjs` 轮询会话列表，**检测到回复（或停滞）立即退出**——它是为"回复到达时唤醒另一个会话"设计的监督器。两个脚本都独立运行：内联了协议 v2 辅助函数，不 `require` `dsh-msg.cjs`，也没有 `npm` 依赖。
+
 ## 故障排查
 
 1. **SSE 流连接成功（200）但收不到任何事件。** event-stream 必须用原生 `http.request` 增量读取。`undici`/全局 `fetch` 会缓冲 `text/event-stream`，不逐块交付，连接关闭前什么都收不到。本工具因此使用 `http.request`。
@@ -123,7 +146,7 @@ node monitor.cjs --interval 60
 - **批量任务下发**——把同一条指令发给一组会话，支持逐会话 fan-out、重试与并发控制，再用 `wait` 汇总所有回复。
 - **消息格式扩展**——支持纯文本之外的更丰富内容（图片、文件、结构化卡片），并加入消息 ID / 回复线程，让一次 `send` 能与对应的 `wait` 结果精确关联。
 
-> 已完成：**全会话监控**已作为 `monitor.cjs` 发布。
+> 已完成：**全会话监控**（`monitor.cjs`）与**回复即唤醒监督器**（`watcher.cjs`）均已发布。
 
 ## 免责声明
 

@@ -1,13 +1,13 @@
 # dsh-msg
 
-A tiny zero-dependency bridge CLI that lets you **send, read and delete messages on a local [DeepSeek Harness (DSH)](https://github.com/DeepSeek-AI) desktop session as the signed-in user**, **wait for that session's reply** over a server-sent event (SSE) stream, and **monitor activity across all sessions**.
+A tiny zero-dependency bridge CLI that lets you **send, read and delete messages on a local [DeepSeek Harness (DSH)](https://github.com/DeepSeek-AI) desktop session as the signed-in user**, **wait for that session's reply** over a server-sent event (SSE) stream, **monitor activity across all sessions**, and **wake up when any session replies** (reply-triggered supervisor).
 
 > Unofficial, local-machine tool. See [Disclaimer](#disclaimer).
 > 中文文档见 [README.zh-CN.md](README.zh-CN.md).
 
 ## What it is
 
-`dsh-msg.cjs` is a single Node.js file (no `npm install` needed). It talks to the DSH desktop client's **LAN mobile API** on `http://[::1]:<lanPort>` using the desktop user's own identity, so an external script, another agent session, or a scheduled job can interact with an **existing** conversation instead of starting a disconnected new one. `monitor.cjs` is a companion script that subscribes to the device event stream to watch every session.
+`dsh-msg.cjs` is a single Node.js file (no `npm install` needed). It talks to the DSH desktop client's **LAN mobile API** on `http://[::1]:<lanPort>` using the desktop user's own identity, so an external script, another agent session, or a scheduled job can interact with an **existing** conversation instead of starting a disconnected new one. `monitor.cjs` is a companion script that subscribes to the device event stream to watch every session; `watcher.cjs` is a supervisor that exits as soon as any session produces a new reply — useful as a "reply wakes the caller" trigger.
 
 | Command | Purpose |
 | --- | --- |
@@ -17,6 +17,7 @@ A tiny zero-dependency bridge CLI that lets you **send, read and delete messages
 | `wait` | Block until the target session's turn finishes, then print the reply text |
 | `delete` | Delete a session through the host web API |
 | `monitor` | Watch `session-activity` events across **all** sessions (`node monitor.cjs`) |
+| `watcher` | Exit on a new reply in **any** session, printing its title and text (`node watcher.cjs`) |
 
 ## Why
 
@@ -32,7 +33,7 @@ No installation step. Requirements:
 
 - **Node.js >= 18** (`crypto.hkdfSync` and global `fetch` are used).
 - A running **DSH desktop client** compatible with the protocol below, signed in as the same user.
-- The files `dsh-msg.cjs` and `monitor.cjs` from this repo (or a clone of it).
+- The files `dsh-msg.cjs`, `monitor.cjs` and `watcher.cjs` from this repo (or a clone of it).
 
 ```bash
 git clone https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg.git
@@ -78,6 +79,11 @@ node dsh-msg.cjs delete --session <sessionId> --web-port 50797
 node monitor.cjs --interval 60
 ```
 
+```bash
+# 7. Exit when any session replies (reply-triggered supervisor; stall threshold 40 min)
+node watcher.cjs --interval 5 --stall 40
+```
+
 > `wait` is the receive half: after `send`, run `wait --session <id>` in the same session to collect the reply text.
 
 ## How it works
@@ -102,6 +108,23 @@ node monitor.cjs --interval 60
 
 > The short form `/events/stream` is **not** a valid route (404). If a DSH upgrade moves the route, run `node tools/probe-stream-routes.cjs` — it signs and probes all 11 candidate device-stream paths and prints their status codes so you can find the new one and update `monitor.cjs`.
 
+## Reply-triggered supervisor
+
+**Purpose.** `watcher.cjs` turns "wait for a reply" into a wake-up trigger. Instead of streaming activity forever, it polls `GET /api/mobile/v1/sessions` (one request covers every session) and exits as soon as any session produces a new assistant reply — `lastMessage.at` advances with `role=assistant`, or `lastTurn.status=completed`. It prints the session title and reply text, then `exit(0)`: a background job terminating is the signal that wakes the caller session (a "reply wakes the lead" channel, second-level notification).
+
+**Usage.**
+
+```bash
+node watcher.cjs --interval 5 --stall 40
+```
+
+- `--interval <sec>` — poll interval, default 5 s (minimum 2 s).
+- `--stall <min>` — stall sentinel: if a session stays `running` for more than N minutes, print its title and last message and `exit(0)` to wake the caller; default 40 min.
+- `--exclude id1,id2` — ignore these session IDs.
+- `--quiet` — suppress the periodic "in progress" heartbeat lines.
+
+**Difference from `monitor.cjs`.** `monitor.cjs` subscribes to the device-level SSE stream and **prints a line for every activity frame** — a live monitor that keeps running. `watcher.cjs` polls the session list, **detects replies (or stalls) and exits immediately** — a supervisor designed to wake another session when a reply arrives. Both scripts are standalone: protocol v2 helpers are inlined, no `require` on `dsh-msg.cjs`, no `npm` dependencies.
+
 ## Troubleshooting
 
 1. **SSE stream connects (200) but yields zero events.** The event-stream must be consumed with native `http.request` and read incrementally. `undici`/global `fetch` buffers `text/event-stream` and does not deliver chunks, so nothing arrives until the connection closes. This tool uses `http.request` for that reason.
@@ -123,7 +146,7 @@ Ideas under exploration (not shipped in this release):
 - **Batch task dispatch** — send the same instruction to a list of sessions with per-session fan-out, retry and concurrency controls, then collect all replies via `wait`.
 - **Message format extensions** — richer content beyond plain text (images, files, structured cards), plus message-id / reply threading so a `send` can be correlated with its exact `wait` result.
 
-> Done: **full-session monitor** is now shipped as `monitor.cjs`.
+> Done: **full-session monitor** (`monitor.cjs`) and **reply-triggered supervisor** (`watcher.cjs`) are now shipped.
 
 ## Disclaimer
 
