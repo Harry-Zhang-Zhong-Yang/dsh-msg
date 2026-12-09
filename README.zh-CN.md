@@ -1,6 +1,6 @@
 # dsh-msg
 
-🇬🇧 **English documentation: [README.md](README.md)** ｜ 🇨🇳 简体中文（当前）
+**[English](README.md) | 简体中文**
 
 一个零依赖的轻量桥接 CLI，让你以**已登录用户身份**向本机 [DeepSeek Harness（DSH）](https://github.com/DeepSeek-AI) 桌面客户端的某个会话**投递、读取、删除消息**，通过 SSE 流**等待该会话的回复**，**监控所有会话的活动**，并在**任意会话产出回复时被唤醒**（回复即唤醒监督器）。
 

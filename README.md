@@ -1,6 +1,6 @@
 # dsh-msg
 
-🇨🇳 **简体中文文档：[README.zh-CN.md](README.zh-CN.md)** ｜ 🇬🇧 English (current)
+**English | [简体中文](README.zh-CN.md)**
 
 A tiny zero-dependency bridge CLI that lets you **send, read and delete messages on a local [DeepSeek Harness (DSH)](https://github.com/DeepSeek-AI) desktop session as the signed-in user**, **wait for that session's reply** over a server-sent event (SSE) stream, **monitor activity across all sessions**, and **wake up when any session replies** (reply-triggered supervisor).
 
