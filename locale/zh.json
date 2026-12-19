@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH 会话消息桥",
+    "description": "让 agent 以已登录用户身份列出、投递、读取、等待和删除本机 DSH 桌面会话。",
+    "detail": "docs/DETAIL.md"
+  }
+}

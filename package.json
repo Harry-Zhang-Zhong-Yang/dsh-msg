@@ -1,0 +1,29 @@
+{
+  "name": "@local/dsh-msg-bridge",
+  "version": "1.1.0",
+  "private": true,
+  "description": "DSH host bundle exposing the dsh-msg CLI as an agent tool: list, send, read, wait and delete local desktop sessions.",
+  "type": "module",
+  "engines": {
+    "node": ">=18",
+    "dsh": "^0.3.0-rc.2"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "dsh-msg.cjs",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

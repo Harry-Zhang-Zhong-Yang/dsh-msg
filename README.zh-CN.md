@@ -44,6 +44,16 @@ node dsh-msg.cjs list
 
 工具在运行时解析配置：从 `DSH_HOME`（默认 `~/.dsh`）读取 `relay.json` 得到 `lanPort` 和 `instanceId`。首次运行会在 `DSH_HOME` 下自签发设备凭据；本仓库不存储任何密钥。
 
+### 作为 DSH 插件安装（bundle）
+
+本仓库同时是一个 `dsh.bundle` 插件。安装后向 agent 暴露一个工具 `dsh_msg`，它封装了上述所有 CLI 命令——agent 无需 shell 即可列出会话、投递消息、读取、等待回复和删除会话。
+
+```
+dsh plugin add https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg
+```
+
+需要兼容 `^0.3.0-rc.2` 的 DSH harness；CLI 本身仍可用普通 Node 独立运行，无需 `npm install`。工具契约见 [docs/DETAIL.md](docs/DETAIL.md)。
+
 ## 用法
 
 `dsh-msg.cjs` 的命令，各一个示例：

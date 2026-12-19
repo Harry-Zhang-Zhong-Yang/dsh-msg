@@ -44,6 +44,16 @@ node dsh-msg.cjs list
 
 The tool resolves configuration at runtime: `DSH_HOME` (default `~/.dsh`) is used to read `relay.json` for `lanPort` and `instanceId`. First run self-issues a device credential under `DSH_HOME`; no secret is stored in this repository.
 
+### Install as a DSH plugin (bundle)
+
+This repo is also a `dsh.bundle` plugin. Installing it exposes one agent tool, `dsh_msg`, which wraps every CLI command below — the agent can list sessions, send, read, wait for a reply and delete sessions without shell access.
+
+```
+dsh plugin add https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg
+```
+
+Requires a DSH harness compatible with `^0.3.0-rc.2`; the CLI itself still runs standalone with plain Node and needs no `npm install`. See [docs/DETAIL.md](docs/DETAIL.md) for the tool contract.
+
 ## Usage
 
 Commands on `dsh-msg.cjs`, one example each:

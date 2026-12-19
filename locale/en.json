@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH session message bridge",
+    "description": "Lets the agent list, message, read, wait on and delete local DSH desktop sessions as the signed-in user.",
+    "detail": "docs/DETAIL.md"
+  }
+}

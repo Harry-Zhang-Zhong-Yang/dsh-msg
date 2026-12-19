@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-msg-bridge
+      name: '@local/dsh-msg-bridge'
+      config: {}
