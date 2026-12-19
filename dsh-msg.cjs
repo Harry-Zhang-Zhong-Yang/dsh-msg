@@ -21,7 +21,7 @@ const crypto = require('node:crypto');
 // Protocol v2 key derivation, envelope codec, device credentials and signed requests
 // live in lib/protocol.cjs — the single source of truth shared by all three scripts.
 const {
-  DSH_HOME, BASE, sessionKeys, seal, open, sseAad, restrictFile, ensureDevice, call,
+  DSH_HOME, PORT, BASE, resolveBase, sessionKeys, seal, open, sseAad, restrictFile, ensureDevice, call,
 } = require('./lib/protocol.cjs');
 
 // ---- 自签 browser-session cookie → 宿主 web API（删除会话用）----
@@ -86,7 +86,7 @@ async function waitTurnEnd(target, timeoutMs, opts = {}) {
   };
   // 注意：SSE 流必须用原生 http.request——undici fetch 会缓冲 event-stream 不逐块交付。
   const http = require('node:http');
-  const url = new URL(`${BASE}${p}${query}`);
+  const url = new URL(`${await resolveBase()}${p}${query}`);
   // 必须 return 该 Promise 的 resolve 值：ask/relay 依赖 waitTurnEnd 的结构化返回值，
   // 单纯 await 会把值吞掉导致调用方拿到 undefined。
   return await new Promise((resolve, reject) => {
@@ -272,13 +272,38 @@ if (require.main === module) { (async () => {
       once: args.includes('--once'),
       exclude: new Set((opt('--exclude') || '').split(',').map(s => s.trim()).filter(Boolean)),
     });
+  } else if (cmd === 'doctor') {
+    // Self-check: which endpoint answers, whether credentials exist, and how many sessions
+    // the host reports. Prints no secrets — relay.json is reduced to instanceId + lanPort.
+    const rel = path.join(DSH_HOME, 'relay.json');
+    const report = {
+      dshHome: DSH_HOME,
+      relayJson: fs.existsSync(rel),
+      relay: fs.existsSync(rel)
+        ? (({ instanceId, lanPort }) => ({ instanceId, lanPort }))(JSON.parse(fs.readFileSync(rel, 'utf8')))
+        : null,
+      credentialDb: fs.existsSync(path.join(DSH_HOME, 'relay-device-credentials.json')),
+      deviceFile: fs.existsSync(path.join(DSH_HOME, 'dsh-msg-device.json')),
+      lanPort: PORT,
+    };
+    try {
+      report.endpoint = await resolveBase();
+      const r = await call('/api/mobile/v1/sessions');
+      report.ok = true;
+      report.sessions = (r.sessions || r.items || []).length;
+    } catch (e) {
+      report.ok = false;
+      report.error = e.message;
+      process.exitCode = 1;
+    }
+    console.log(JSON.stringify(report, null, 2));
   } else {
-    console.log('Usage: node dsh-msg.cjs list | find --title <substr> | ask --title <substr> --text "..." [--timeout <ms>] | relay --from <id|title> --to <id|title> [--prompt "..."] | watch --keyword <kw> [--target <id|title>] [--once] | send --session <id> --text "..." [--mode queue|steer] | read --session <id> | wait --session <id> [--timeout <ms>] | delete --session <id> [--web-port 50797]');
+    console.log('Usage: node dsh-msg.cjs doctor | list | find --title <substr> | ask --title <substr> --text "..." [--timeout <ms>] | relay --from <id|title> --to <id|title> [--prompt "..."] | watch --keyword <kw> [--target <id|title>] [--once] | send --session <id> --text "..." [--mode queue|steer] | read --session <id> | wait --session <id> [--timeout <ms>] | delete --session <id> [--web-port 50797]');
     process.exit(cmd ? 1 : 0);
   }
 })().catch(e => { console.error('ERROR:', e.message); gracefulExit(1); }); }
 
 module.exports = {
-  DSH_HOME, BASE, sessionKeys, seal, open, sseAad, restrictFile, ensureDevice, call,
+  DSH_HOME, BASE, resolveBase, sessionKeys, seal, open, sseAad, restrictFile, ensureDevice, call,
   webDelete, waitTurnEnd, listSessions, resolveSession, sendText,
 };
