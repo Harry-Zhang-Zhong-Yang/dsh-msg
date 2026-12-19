@@ -4,6 +4,9 @@
   "private": true,
   "description": "DSH host bundle exposing the dsh-msg CLI as an agent tool: list, send, read, wait and delete local desktop sessions.",
   "type": "module",
+  "scripts": {
+    "test": "node --test test/dsh-msg.test.cjs"
+  },
   "engines": {
     "node": ">=18",
     "dsh": "^0.3.0-rc.2"
@@ -17,6 +20,9 @@
     "index.js",
     "cordis.patch.yml",
     "dsh-msg.cjs",
+    "monitor.cjs",
+    "watcher.cjs",
+    "lib",
     "locale/*.json",
     "docs",
     "icon.svg"

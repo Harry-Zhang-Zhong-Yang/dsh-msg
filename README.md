@@ -180,6 +180,16 @@ node watcher.cjs --interval 5 --stall 40
 - The LAN mobile API and web API are **internal interfaces with no stability guarantee** — they may change between desktop releases. After a DSH upgrade, commands may fail until the API shape is updated. Check the error output (`ERROR: <status> <body>`) first. The device event stream route in particular was verified against 11 candidate paths; use `/api/mobile/v1/events/stream` as documented here.
 - **Route moved after an upgrade?** Run `node tools/probe-stream-routes.cjs` (zero-dependency, version-compatibility tool). It signs a probe for each of 11 candidate device-stream paths and prints each HTTP status, so the valid route can be spotted and plugged back into `monitor.cjs`.
 
+## Testing
+
+Requires Node >= 18; no install needed.
+
+```
+npm test
+```
+
+The suite (`test/dsh-msg.test.cjs`) runs the CLI against an offline protocol-accurate mock (`test/mock-lan.cjs`: canonical HMAC signature, AES-256-GCM envelopes, SSE `turn/end` frames) on `127.0.0.1` with a throwaway `DSH_HOME` — real credentials and a running DSH desktop are not touched.
+
 ## Roadmap
 
 Ideas under exploration (not shipped in this release):

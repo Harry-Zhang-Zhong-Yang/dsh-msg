@@ -17,111 +17,12 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const crypto = require('node:crypto');
-
-const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
-const RELAY = path.join(DSH_HOME, 'relay.json');
-const DEV_FILE = path.join(DSH_HOME, 'dsh-msg-device.json');
-const CRED_DB = path.join(DSH_HOME, 'relay-device-credentials.json');
-const relay = JSON.parse(fs.readFileSync(RELAY, 'utf8'));
-const PORT = Number(process.env.DSH_LAN_PORT) || relay.lanPort || 18787;
-// Defaults match the DSH desktop LAN API (::1, relay.lanPort). If your host binds on IPv4 or a
-// different port, set DSH_LAN_HOST / DSH_LAN_PORT to override — no credential or path is affected.
-const LAN_HOST = process.env.DSH_LAN_HOST || '::1';
-const BASE = LAN_HOST.includes(':') ? `http://[${LAN_HOST}]:${PORT}` : `http://${LAN_HOST}:${PORT}`;
-
-// ---- 协议 v2 密钥与信封（与插件 lib/shared/e2ee.js 字节口径一致）----
-const hkdf32 = (ikm, salt, info) =>
-  Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from(info, 'utf8'), 32));
-const sessionKeys = (deviceKeyB64) => {
-  const k = Buffer.from(deviceKeyB64, 'base64url');
-  return { up: hkdf32(k, Buffer.alloc(0), 'dsh-v2|up'), down: hkdf32(k, Buffer.alloc(0), 'dsh-v2|down'), sig: hkdf32(k, Buffer.alloc(0), 'dsh-v2|sig') };
-};
-const seal = (key, plain, aad) => {
-  const nonce = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
-  c.setAAD(Buffer.from(aad));
-  return Buffer.concat([nonce, c.update(plain), c.final(), c.getAuthTag()]);
-};
-const open = (key, buf, aad) => {
-  const nonce = buf.subarray(0, 12), body = buf.subarray(12, buf.length - 16), tag = buf.subarray(buf.length - 16);
-  const d = crypto.createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
-  d.setAAD(Buffer.from(aad)); d.setAuthTag(tag);
-  return Buffer.concat([d.update(body), d.final()]);
-};
-
-// ---- 设备凭据：自签发 / 复用 ----
-function ensureDevice() {
-  let dev = null;
-  try { dev = JSON.parse(fs.readFileSync(DEV_FILE, 'utf8')); } catch { /* 首次 */ }
-  const ok = dev && dev.instanceId === relay.instanceId && dev.credential && dev.deviceKey && dev.keyId;
-  if (ok) return dev;
-  const now = Date.now();
-  const expiresAt = now + 365 * 86400000;
-  const credential = `${relay.instanceId}.${Math.floor(expiresAt / 1000)}.${crypto.randomBytes(32).toString('base64url')}`;
-  dev = {
-    instanceId: relay.instanceId,
-    credential,
-    deviceKey: crypto.randomBytes(32).toString('base64url'), // 43 字符
-    keyId: crypto.randomBytes(8).toString('hex'),            // 16 hex
-  };
-  // 追加进凭据库（permissions 不写 = 全权；主进程 lookup 前会按文件指纹 refresh）
-  let db = [];
-  try { db = JSON.parse(fs.readFileSync(CRED_DB, 'utf8')); if (!Array.isArray(db)) db = []; } catch { db = []; }
-  db = db.filter(r => !(r && r.deviceId === 'dsh-msg-cli'));
-  db.push({
-    instanceId: relay.instanceId,
-    deviceId: 'dsh-msg-cli',
-    hash: crypto.createHash('sha256').update(credential).digest('hex'),
-    createdAt: now, lastInteractionAt: 0, expiresAt,
-    format: 't1', name: 'dsh-msg CLI',
-    deviceKey: dev.deviceKey, keyId: dev.keyId,
-  });
-  const tmp = CRED_DB + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, CRED_DB);
-  fs.writeFileSync(DEV_FILE, JSON.stringify(dev, null, 2));
-  return dev;
-}
-
-// ---- v2 请求 ----
-async function call(pathWithQuery, bodyObj) {
-  const dev = ensureDevice();
-  const keys = sessionKeys(dev.deviceKey);
-  const at = pathWithQuery.indexOf('?');
-  const p = at >= 0 ? pathWithQuery.slice(0, at) : pathWithQuery, query = at >= 0 ? pathWithQuery.slice(at) : '';
-  const method = bodyObj ? 'POST' : 'GET';
-  const ts = Date.now();
-  const nonce = crypto.randomBytes(16).toString('hex');
-  let bodyBytes = Buffer.alloc(0);
-  if (bodyObj) {
-    const c = seal(keys.up, Buffer.from(JSON.stringify(bodyObj), 'utf8'), `v2|up|${method}|${p}`);
-    bodyBytes = Buffer.from(JSON.stringify({ v: 2, c: c.toString('base64') }), 'utf8');
-  }
-  const canonical = ['v2', method, p, query, String(ts), nonce,
-    crypto.createHash('sha256').update(bodyBytes).digest('hex')].join('\n');
-  const sig = crypto.createHmac('sha256', keys.sig).update(Buffer.from(canonical, 'utf8')).digest('base64url');
-  const res = await fetch(`${BASE}${pathWithQuery}`, {
-    method,
-    headers: {
-      ...(bodyBytes.length ? { 'Content-Type': 'application/json' } : {}),
-      'X-Dsh-Device-Credential': dev.credential,
-      'X-Dsh-Proto': '2', 'X-Dsh-Key-Id': dev.keyId,
-      'X-Dsh-Ts': String(ts), 'X-Dsh-Nonce': nonce, 'X-Dsh-Sig': sig,
-    },
-    body: bodyBytes.length ? bodyBytes : undefined,
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${res.status} ${text.slice(0, 300)}`);
-  let wire;
-  try { wire = JSON.parse(text); } catch { throw new Error(`响应不是 JSON: ${text.slice(0, 120)}`); }
-  const env = wire.env || wire; // 列表响应外层留 ok/revision，正文在 env
-  if (Number(env.v) !== 2 || typeof env.c !== 'string') return wire; // 明文兜底
-  const plain = open(keys.down, Buffer.concat([Buffer.from(env.n, 'base64url'), Buffer.from(env.c, 'base64')]),
-    `v2|down|${method}|${p}|${ts}|${nonce}`);
-  return JSON.parse(plain.toString('utf8'));
-}
+// Protocol v2 key derivation, envelope codec, device credentials and signed requests
+// live in lib/protocol.cjs — the single source of truth shared by all three scripts.
+const {
+  DSH_HOME, BASE, sessionKeys, seal, open, sseAad, restrictFile, ensureDevice, call,
+} = require('./lib/protocol.cjs');
 
 // ---- 自签 browser-session cookie → 宿主 web API（删除会话用）----
 function secretBytes() {
@@ -159,7 +60,7 @@ async function waitTurnEnd(target, timeoutMs, opts = {}) {
   const canonical = ['v2', 'GET', p, query, String(ts), nonce,
     crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex')].join('\n');
   const sig = crypto.createHmac('sha256', keys.sig).update(Buffer.from(canonical, 'utf8')).digest('base64url');
-  const aadOf = seq => `v2|down|sse|${p}|${ts}|${nonce}|${seq}`;
+  const aadOf = seq => sseAad(p, ts, nonce, seq);
   let sseSeq = 0;
   const openFrame = wire => {
     sseSeq += 1;
@@ -288,10 +189,14 @@ async function watchKeyword(keyword, o) {
       if (o.exclude.has(s.id)) continue;
       const role = String(s.lastMessage.role || '').toLowerCase();
       const at = Number(s.lastMessage.at || 0);
+      // Prefer the session's monotonic seq watermark when the host exposes one;
+      // fall back to lastMessage.at for hosts that do not.
+      const seq = Number(s.raw.seq || s.raw.lastSeq || s.lastMessage.seq || 0);
       const text = typeof s.lastMessage.text === 'string' ? s.lastMessage.text : '';
       const prev = seen.get(s.id);
-      seen.set(s.id, { at, role });
-      if (!prev || role !== 'assistant' || at <= prev.at || !text) continue;
+      seen.set(s.id, { at, seq, role });
+      const newer = prev ? (seq && prev.seq ? seq > prev.seq : at > prev.at) : false;
+      if (!newer || role !== 'assistant' || !text) continue;
       if (!text.toLowerCase().includes(kw)) continue;
       console.log(JSON.stringify({ event: 'keyword-hit', sessionId: s.id, title: s.title, keyword, text: text.slice(0, 800) }, null, 2));
       if (o.target) {
@@ -373,4 +278,7 @@ if (require.main === module) { (async () => {
   }
 })().catch(e => { console.error('ERROR:', e.message); gracefulExit(1); }); }
 
-module.exports = { call, ensureDevice, sessionKeys, seal, open, webDelete, waitTurnEnd, listSessions, resolveSession, sendText };
+module.exports = {
+  DSH_HOME, BASE, sessionKeys, seal, open, sseAad, restrictFile, ensureDevice, call,
+  webDelete, waitTurnEnd, listSessions, resolveSession, sendText,
+};

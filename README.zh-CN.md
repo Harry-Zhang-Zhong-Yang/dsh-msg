@@ -180,6 +180,16 @@ node watcher.cjs --interval 5 --stall 40
 - LAN mobile API 与 web API 都是**内部接口，不保证稳定性**——桌面客户端升级后可能变化。DSH 升级后命令可能失效，届时需更新 API 形态。先看错误输出（`ERROR: <status> <body>`）。其中设备事件流路由经 11 个候选路径实测，以本文档中的 `/api/mobile/v1/events/stream` 为准。
 - **升级后路由变了？** 运行 `node tools/probe-stream-routes.cjs`（零依赖的版本兼容排障工具）。它会对 11 个候选设备流路径逐一签名探测并打印各自的状态码，据此找到有效路由并回填到 `monitor.cjs`。
 
+## 测试
+
+需要 Node ≥ 18，无需安装。
+
+```
+npm test
+```
+
+测试套件（`test/dsh-msg.test.cjs`）在 `127.0.0.1` 上对一个离线的协议级 mock（`test/mock-lan.cjs`：规范 HMAC 签名、AES-256-GCM 信封、SSE `turn/end` 帧）跑 CLI，使用临时 `DSH_HOME`，不碰真实凭据，也不需要运行中的 DSH 桌面端。
+
 ## 路线图
 
 探索中的方向（本版本尚未提供）：
