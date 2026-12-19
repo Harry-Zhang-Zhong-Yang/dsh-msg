@@ -287,7 +287,6 @@ if (require.main === module) { (async () => {
       lanPort: PORT,
     };
     try {
-      report.endpoint = await resolveBase();
       const r = await call('/api/mobile/v1/sessions');
       report.ok = true;
       report.sessions = (r.sessions || r.items || []).length;
@@ -295,6 +294,8 @@ if (require.main === module) { (async () => {
       report.ok = false;
       report.error = e.message;
       process.exitCode = 1;
+    } finally {
+      report.endpoint = await resolveBase().catch(() => null); // endpoint actually used/last probed
     }
     console.log(JSON.stringify(report, null, 2));
   } else {

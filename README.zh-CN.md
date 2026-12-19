@@ -41,7 +41,7 @@ DSH 桌面会话彼此隔离：一个会话无法向另一个会话投递消息�
 - 本仓库中的 `dsh-msg.cjs`、`monitor.cjs` 与 `watcher.cjs` 文件（或克隆本仓库）。
 
 ```bash
-git clone https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg.git
+git clone https://github.com/harrary/dsh-msg.git
 cd dsh-msg
 node dsh-msg.cjs list
 ```
@@ -53,7 +53,7 @@ node dsh-msg.cjs list
 本仓库同时是一个 `dsh.bundle` 插件。安装后向 agent 暴露一个工具 `dsh_msg`，它封装了上述所有 CLI 命令——agent 无需 shell 即可列出会话、投递消息、读取、等待回复和删除会话。
 
 ```
-dsh plugin add https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg
+dsh plugin add https://github.com/harrary/dsh-msg
 ```
 
 需要兼容 `^0.3.0-rc.2` 的 DSH harness；CLI 本身仍可用普通 Node 独立运行，无需 `npm install`。工具契约见 [docs/DETAIL.md](docs/DETAIL.md)。
@@ -189,6 +189,10 @@ npm test
 ```
 
 测试套件（`test/dsh-msg.test.cjs`）在 `127.0.0.1` 上对一个离线的协议级 mock（`test/mock-lan.cjs`：规范 HMAC 签名、AES-256-GCM 信封、SSE `turn/end` 帧）跑 CLI，使用临时 `DSH_HOME`，不碰真实凭据，也不需要运行中的 DSH 桌面端。
+
+另外附带 `test/real-smoke.cjs`——对**真实**桌面端做只读冒烟检查（`node test/real-smoke.cjs`）：只跑 `doctor` + `list`，不动任何会话；LAN 端点未开时明确报错并以退出码 1 结束。
+
+另附只读真机冒烟检查 `test/real-smoke.cjs`：对**运行中**的桌面端跑 `doctor` + `list`，不触碰任何会话；没有 LAN 端点在监听时以清晰提示退出（exit 1）。
 
 ## 路线图
 

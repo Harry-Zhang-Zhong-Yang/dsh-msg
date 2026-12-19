@@ -41,7 +41,7 @@ No installation step. Requirements:
 - The files `dsh-msg.cjs`, `monitor.cjs` and `watcher.cjs` from this repo (or a clone of it).
 
 ```bash
-git clone https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg.git
+git clone https://github.com/harrary/dsh-msg.git
 cd dsh-msg
 node dsh-msg.cjs list
 ```
@@ -53,7 +53,7 @@ The tool resolves configuration at runtime: `DSH_HOME` (default `~/.dsh`) is use
 This repo is also a `dsh.bundle` plugin. Installing it exposes one agent tool, `dsh_msg`, which wraps every CLI command below — the agent can list sessions, send, read, wait for a reply and delete sessions without shell access.
 
 ```
-dsh plugin add https://github.com/Harry-Zhang-Zhong-Yang/dsh-msg
+dsh plugin add https://github.com/harrary/dsh-msg
 ```
 
 Requires a DSH harness compatible with `^0.3.0-rc.2`; the CLI itself still runs standalone with plain Node and needs no `npm install`. See [docs/DETAIL.md](docs/DETAIL.md) for the tool contract.
@@ -137,6 +137,7 @@ npm test
 
 - `test/mock-lan.cjs` — a protocol-v2-accurate mock LAN server (device credential check, E2EE envelopes, single-session SSE with `turn/end`).
 - `test/dsh-msg.test.cjs` — `node:test` end-to-end cases: session list/resolve, `send` + `wait`, `relay`, and `watch` seq-watermark forwarding.
+- `test/real-smoke.cjs` — optional read-only smoke check against a **live** desktop (`node test/real-smoke.cjs`): runs `doctor` + `list`, touches no session, exits 1 with a clear message when no LAN endpoint is up.
 
 ## How it works
 
