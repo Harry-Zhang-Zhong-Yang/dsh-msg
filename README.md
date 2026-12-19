@@ -123,9 +123,20 @@ node dsh-msg.cjs watch --keyword "ALERT" --target "Beta" --text "Handle this ale
 
 ### Title-based addressing and combined actions
 
-`find`, `ask`, `relay` and `watch` all accept either a **session id** or a **title substring**. `resolveSession` first tries an exact id, then an exact title, then a unique substring match; an ambiguous substring fails with the candidate list so you can narrow it. `ask` and `relay` call `send` + `wait` internally and expose `waitTurnEnd`'s structured result (`ok`, `event`, `sessionId`, `reply`) — no separate `wait` invocation needed. `watch` uses one `GET /api/mobile/v1/sessions` poll per interval, tracks `lastMessage.at` to detect genuinely new assistant replies, and supports `--once` (exit on first hit) plus an optional forward target.
+`find`, `ask`, `relay` and `watch` all accept either a **session id** or a **title substring**. `resolveSession` first tries an exact id, then an exact title, then a unique substring match; an ambiguous substring fails with the candidate list so you can narrow it. `ask` and `relay` call `send` + `wait` internally and expose `waitTurnEnd`'s structured result (`ok`, `event`, `sessionId`, `reply`) — no separate `wait` invocation needed. `watch` uses one `GET /api/mobile/v1/sessions` poll per interval, tracks each session's monotonic `seq` watermark (falling back to `lastMessage.at` when the host exposes no `seq`) to detect genuinely new assistant replies, and supports `--once` (exit on first hit) plus an optional forward target.
 
 Override the LAN endpoint if the desktop binds somewhere other than the default: `DSH_LAN_HOST` (default `::1`) and `DSH_LAN_PORT` (default `relay.json` `lanPort`, else `18787`). No credential or path is embedded.
+
+## Testing
+
+The repository ships an offline test suite that needs no real DSH client:
+
+```bash
+npm test
+```
+
+- `test/mock-lan.cjs` — a protocol-v2-accurate mock LAN server (device credential check, E2EE envelopes, single-session SSE with `turn/end`).
+- `test/dsh-msg.test.cjs` — `node:test` end-to-end cases: session list/resolve, `send` + `wait`, `relay`, and `watch` seq-watermark forwarding.
 
 ## How it works
 

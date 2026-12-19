@@ -123,7 +123,7 @@ node dsh-msg.cjs watch --keyword "ALERT" --target "Beta" --text "处理这个告
 
 ### 按标题寻址与组合动作
 
-`find`、`ask`、`relay` 和 `watch` 都接受**会话 ID**或**标题子串**。`resolveSession` 先试 ID 精确匹配，再试标题精确匹配，最后是唯一子串匹配；子串有歧义时会报出候选列表让你缩小范围。`ask` 和 `relay` 内部调用 `send` + `wait`，并暴露 `waitTurnEnd` 的结构化结果（`ok`、`event`、`sessionId`、`reply`）——无需再单独执行 `wait`。`watch` 每个间隔轮询一次 `GET /api/mobile/v1/sessions`，用 `lastMessage.at` 检测真正新的 assistant 回复，支持 `--once`（首次命中即退出）和可选转发目标。
+`find`、`ask`、`relay` 和 `watch` 都接受**会话 ID**或**标题子串**。`resolveSession` 先试 ID 精确匹配，再试标题精确匹配，最后是唯一子串匹配；子串有歧义时会报出候选列表让你缩小范围。`ask` 和 `relay` 内部调用 `send` + `wait`，并暴露 `waitTurnEnd` 的结构化结果（`ok`、`event`、`sessionId`、`reply`）——无需再单独执行 `wait`。`watch` 每个间隔轮询一次 `GET /api/mobile/v1/sessions`，以会话单调递增的 `seq` 作为水位检测真正新的 assistant 回复（宿主未提供 `seq` 时退回比较 `lastMessage.at`），支持 `--once`（首次命中即退出）和可选转发目标。
 
 如果桌面客户端绑定在非默认地址，可用 `DSH_LAN_HOST`（默认 `::1`）和 `DSH_LAN_PORT`（默认取 `relay.json` 的 `lanPort`，否则 `18787`）覆盖。仓库内不嵌入任何凭据或路径。
 
