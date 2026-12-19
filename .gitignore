@@ -4,3 +4,8 @@ node_modules/
 
 # local experiment/troubleshooting scripts; not part of this tool
 scan_api.cjs
+.test/
+peek_session.cjs
+probe_turn_state.cjs
+raw_stream_probe.cjs
+supervisor.cjs

@@ -17,6 +17,10 @@ A tiny zero-dependency bridge CLI that lets you **send, read and delete messages
 | `read` | Acknowledge/read a session (returns an ack, not the message body — see [Usage](#usage)) |
 | `wait` | Block until the target session's turn finishes, then print the reply text |
 | `delete` | Delete a session through the host web API |
+| `find` | Find sessions by a case-insensitive title substring (returns id / status / title) |
+| `ask` | Find by title, send a message, then wait and return the reply — one step |
+| `relay` | Wait for session A's reply, forward it to session B, then wait for B's reply |
+| `watch` | Poll sessions; when a new assistant reply contains a keyword, optionally forward it to a target session |
 | `monitor` | Watch `session-activity` events across **all** sessions (`node monitor.cjs`) |
 | `watcher` | Exit on a new reply in **any** session, printing its title and text (`node watcher.cjs`) |
 
@@ -95,7 +99,33 @@ node monitor.cjs --interval 60
 node watcher.cjs --interval 5 --stall 40
 ```
 
+```bash
+# 8. Find a session by title substring (no need to copy a session id)
+node dsh-msg.cjs find --title "Alpha"
+```
+
+```bash
+# 9. Ask by title: send a message and return the reply in one step
+node dsh-msg.cjs ask --title "Alpha" --text "Summarize the current task" --timeout 120000
+```
+
+```bash
+# 10. Relay: prompt session A, then forward A's reply into session B and return B's reply
+node dsh-msg.cjs relay --from "Alpha" --to "Beta" --prompt "Give me the three action items" --timeout 120000
+```
+
+```bash
+# 11. Watch: on a new assistant reply containing a keyword, forward it to a target session
+node dsh-msg.cjs watch --keyword "ALERT" --target "Beta" --text "Handle this alert" --once --interval 5
+```
+
 > `wait` is the receive half: after `send`, run `wait --session <id>` in the same session to collect the reply text.
+
+### Title-based addressing and combined actions
+
+`find`, `ask`, `relay` and `watch` all accept either a **session id** or a **title substring**. `resolveSession` first tries an exact id, then an exact title, then a unique substring match; an ambiguous substring fails with the candidate list so you can narrow it. `ask` and `relay` call `send` + `wait` internally and expose `waitTurnEnd`'s structured result (`ok`, `event`, `sessionId`, `reply`) — no separate `wait` invocation needed. `watch` uses one `GET /api/mobile/v1/sessions` poll per interval, tracks `lastMessage.at` to detect genuinely new assistant replies, and supports `--once` (exit on first hit) plus an optional forward target.
+
+Override the LAN endpoint if the desktop binds somewhere other than the default: `DSH_LAN_HOST` (default `::1`) and `DSH_LAN_PORT` (default `relay.json` `lanPort`, else `18787`). No credential or path is embedded.
 
 ## How it works
 
@@ -154,10 +184,10 @@ node watcher.cjs --interval 5 --stall 40
 
 Ideas under exploration (not shipped in this release):
 
-- **Batch task dispatch** — send the same instruction to a list of sessions with per-session fan-out, retry and concurrency controls, then collect all replies via `wait`.
+- **Batch task dispatch** — send the same instruction to a list of sessions with per-session fan-out, retry and concurrency controls, then collect all replies via `ask`.
 - **Message format extensions** — richer content beyond plain text (images, files, structured cards), plus message-id / reply threading so a `send` can be correlated with its exact `wait` result.
 
-> Done: **full-session monitor** (`monitor.cjs`) and **reply-triggered supervisor** (`watcher.cjs`) are now shipped.
+> Done: **full-session monitor** (`monitor.cjs`), **reply-triggered supervisor** (`watcher.cjs`), and the title-addressed combined actions (`find` / `ask` / `relay` / `watch`) are now shipped.
 
 ## Disclaimer
 

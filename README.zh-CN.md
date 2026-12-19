@@ -17,6 +17,10 @@
 | `read` | 读取/确认某会话（只回执，不返回正文——见[用法](#用法)） |
 | `wait` | 阻塞等待目标会话本回合结束，然后输出回复正文 |
 | `delete` | 通过宿主 web API 删除会话 |
+| `find` | 按标题子串（大小写不敏感）查找会话（返回 id / 状态 / 标题） |
+| `ask` | 按标题查找、投递消息、等待并返回回复——一步完成 |
+| `relay` | 等待会话 A 的回复，转发给会话 B，再等待 B 的回复 |
+| `watch` | 轮询会话；新回复命中关键词时，可选转发到目标会话 |
 | `monitor` | 监控**所有**会话的 `session-activity` 事件（`node monitor.cjs`） |
 | `watcher` | 任一会话出现新回复即退出，并打印标题与正文（`node watcher.cjs`） |
 
@@ -95,7 +99,33 @@ node monitor.cjs --interval 60
 node watcher.cjs --interval 5 --stall 40
 ```
 
+```bash
+# 8. 按标题子串查找会话（无需复制会话 ID）
+node dsh-msg.cjs find --title "Alpha"
+```
+
+```bash
+# 9. 按标题提问：投递消息并一步返回回复
+node dsh-msg.cjs ask --title "Alpha" --text "总结当前任务" --timeout 120000
+```
+
+```bash
+# 10. 接力：向会话 A 提问，把 A 的回复转发进会话 B，再返回 B 的回复
+node dsh-msg.cjs relay --from "Alpha" --to "Beta" --prompt "给出三个行动项" --timeout 120000
+```
+
+```bash
+# 11. 监听：新回复命中关键词时转发到目标会话
+node dsh-msg.cjs watch --keyword "ALERT" --target "Beta" --text "处理这个告警" --once --interval 5
+```
+
 > `wait` 是接收端：`send` 之后，在同一会话上执行 `wait --session <id>` 即可取回回复正文。
+
+### 按标题寻址与组合动作
+
+`find`、`ask`、`relay` 和 `watch` 都接受**会话 ID**或**标题子串**。`resolveSession` 先试 ID 精确匹配，再试标题精确匹配，最后是唯一子串匹配；子串有歧义时会报出候选列表让你缩小范围。`ask` 和 `relay` 内部调用 `send` + `wait`，并暴露 `waitTurnEnd` 的结构化结果（`ok`、`event`、`sessionId`、`reply`）——无需再单独执行 `wait`。`watch` 每个间隔轮询一次 `GET /api/mobile/v1/sessions`，用 `lastMessage.at` 检测真正新的 assistant 回复，支持 `--once`（首次命中即退出）和可选转发目标。
+
+如果桌面客户端绑定在非默认地址，可用 `DSH_LAN_HOST`（默认 `::1`）和 `DSH_LAN_PORT`（默认取 `relay.json` 的 `lanPort`，否则 `18787`）覆盖。仓库内不嵌入任何凭据或路径。
 
 ## 工作原理
 
@@ -154,10 +184,10 @@ node watcher.cjs --interval 5 --stall 40
 
 探索中的方向（本版本尚未提供）：
 
-- **批量任务下发**——把同一条指令发给一组会话，支持逐会话 fan-out、重试与并发控制，再用 `wait` 汇总所有回复。
+- **批量任务下发**——把同一条指令发给一组会话，支持逐会话 fan-out、重试与并发控制，再用 `ask` 汇总所有回复。
 - **消息格式扩展**——支持纯文本之外的更丰富内容（图片、文件、结构化卡片），并加入消息 ID / 回复线程，让一次 `send` 能与对应的 `wait` 结果精确关联。
 
-> 已完成：**全会话监控**（`monitor.cjs`）与**回复即唤醒监督器**（`watcher.cjs`）均已发布。
+> 已完成：**全会话监控**（`monitor.cjs`）、**回复即唤醒监督器**（`watcher.cjs`），以及按标题寻址的组合动作（`find` / `ask` / `relay` / `watch`）均已发布。
 
 ## 免责声明
 
