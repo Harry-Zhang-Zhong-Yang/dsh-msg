@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "DSH 会话消息工具",
-    "description": "以已登录用户身份给 DeepSeek Harness 桌面端的会话发消息、等回复、列会话、删会话。",
+    "title": "DSH 会话消息 CLI",
+    "description": "DeepSeek Harness 桌面会话的命令行工具：以已登录用户身份列出、发送、读取、等待回复和删除会话。",
     "detail": "docs/DETAIL.md"
   }
 }

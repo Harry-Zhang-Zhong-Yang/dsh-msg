@@ -1,6 +1,6 @@
 # dsh-msg bridge
 
-A DSH plugin that gives the agent one tool, `dsh_msg`. It wraps the standalone `dsh-msg` command-line tool: list, send, read, wait, find, ask, relay, watch and delete.
+A DSH plugin that exposes the standalone `dsh-msg` CLI as one agent tool, `dsh_msg` (list, send, read, wait, find, ask, relay, watch, delete).
 
 ## What the agent can do
 

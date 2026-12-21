@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "DSH session message tool",
-    "description": "Send a message to a DeepSeek Harness desktop session as the signed-in user, wait for the reply, list sessions or delete one.",
+    "title": "DSH session messaging CLI",
+    "description": "Command-line tool for DeepSeek Harness desktop sessions: list, send, read, wait for the reply and delete sessions as the signed-in user.",
     "detail": "docs/DETAIL.md"
   }
 }
