@@ -2,7 +2,7 @@
   "name": "@local/dsh-msg-bridge",
   "version": "1.1.0",
   "private": true,
-  "description": "DSH host bundle exposing the dsh-msg CLI as an agent tool: list, send, read, wait and delete local desktop sessions.",
+  "description": "Agent tool for DeepSeek Harness desktop sessions: list, send, wait for the reply, delete. Wraps the dsh-msg CLI.",
   "type": "module",
   "scripts": {
     "test": "node --test test/dsh-msg.test.cjs"

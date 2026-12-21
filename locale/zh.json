@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "DSH 会话消息桥",
-    "description": "让 agent 以已登录用户身份列出、投递、读取、等待和删除本机 DSH 桌面会话。",
+    "title": "DSH 会话消息工具",
+    "description": "以已登录用户身份给 DeepSeek Harness 桌面端的会话发消息、等回复、列会话、删会话。",
     "detail": "docs/DETAIL.md"
   }
 }

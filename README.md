@@ -2,20 +2,28 @@
 
 **English | [简体中文](README.zh-CN.md)**
 
-A tiny zero-dependency bridge CLI that lets you **send, read and delete messages on a local [DeepSeek Harness (DSH)](https://github.com/DeepSeek-AI) desktop session as the signed-in user**, **wait for that session's reply** over a server-sent event (SSE) stream, **monitor activity across all sessions**, and **wake up when any session replies** (reply-triggered supervisor).
+A tiny command-line tool for local [DeepSeek Harness (DSH)](https://github.com/DeepSeek-AI) desktop sessions. It lets a script **send a message into a session, wait for the reply, list sessions or delete one** — acting as the user who is already signed in.
 
 > Unofficial, local-machine tool. See [Disclaimer](#disclaimer).
 
 ## What it is
 
-`dsh-msg.cjs` is a single Node.js file (no `npm install` needed). It talks to the DSH desktop client's **LAN mobile API** on `http://[::1]:<lanPort>` using the desktop user's own identity, so an external script, another agent session, or a scheduled job can interact with an **existing** conversation instead of starting a disconnected new one. `monitor.cjs` is a companion script that subscribes to the device event stream to watch every session; `watcher.cjs` is a supervisor that exits as soon as any session produces a new reply — useful as a "reply wakes the caller" trigger.
+`dsh-msg.cjs` is a single Node.js file with no dependencies (Node 18+). It talks to the DSH desktop app on the same computer, using your signed-in identity, so a script, another agent session or a scheduled job can talk to an **existing** conversation instead of starting a new one.
 
-| Command | Purpose |
+Example — find a session by title, send a message, wait for the answer and print it, in one step:
+
+```bash
+node dsh-msg.cjs ask --title "My session" --text "What is the status?"
+```
+
+Two helpers ship with it: `monitor.cjs` shows activity across every session; `watcher.cjs` exits as soon as any session replies — a reply can wake the script that is waiting for it.
+
+| Command | What it does |
 | --- | --- |
 | `list` | List the desktop client's sessions |
 | `send` | Post a message into a session as the user (`queue` or `steer`) |
-| `read` | Acknowledge/read a session (returns an ack, not the message body — see [Usage](#usage)) |
-| `wait` | Block until the target session's turn finishes, then print the reply text |
+| `read` | Mark a session as read (returns an ack, not the message text — see [Usage](#usage)) |
+| `wait` | Wait until the target session's turn finishes, then print the reply text |
 | `delete` | Delete a session through the host web API |
 | `find` | Find sessions by a case-insensitive title substring (returns id / status / title) |
 | `ask` | Find by title, send a message, then wait and return the reply — one step |
@@ -26,7 +34,7 @@ A tiny zero-dependency bridge CLI that lets you **send, read and delete messages
 
 ## Why
 
-DSH desktop sessions are isolated from each other: one session cannot post into another, and external scripts have no documented way to deliver a message to an existing conversation. `dsh-msg` fills that gap — it is the missing **inter-session / script-to-session message channel**:
+DSH desktop sessions are isolated from each other: one session cannot post into another, and external scripts have no documented way to deliver a message to an existing conversation. `dsh-msg` fills that gap — the missing **way for a script or another session to talk to a session**:
 
 - A (agent or script) → `send` → B (running session) → `wait` → A reads B's reply — a working two-way relay.
 - Automated jobs can inject instructions into a long-lived session without recreating context.

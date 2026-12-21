@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "DSH session message bridge",
-    "description": "Lets the agent list, message, read, wait on and delete local DSH desktop sessions as the signed-in user.",
+    "title": "DSH session message tool",
+    "description": "Send a message to a DeepSeek Harness desktop session as the signed-in user, wait for the reply, list sessions or delete one.",
     "detail": "docs/DETAIL.md"
   }
 }
